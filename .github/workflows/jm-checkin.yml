@@ -11,7 +11,7 @@ jobs:
     env:
       JM_USERNAME: ${{ secrets.JM_USERNAME }}
       JM_PASSWORD: ${{ secrets.JM_PASSWORD }}
-      PUSHPLUS_TOKEN: ${{ secrets.PUSHPLUS_TOKEN }}
+      WXPUSHER_SPT: ${{ secrets.WXPUSHER_SPT }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -35,21 +35,32 @@ jobs:
             time: "08:00"
             timezone: "Asia/Shanghai"
             run_on_start: true
-          notify:
-            - type: pushplus
-              token: "${PUSHPLUS_TOKEN}"
           EOF
 
       - name: Run check-in
         run: |
+          success=false
           for attempt in 1 2 3; do
             if python run.py --once; then
-              exit 0
+              success=true
+              break
             fi
             echo "签到失败（第 ${attempt} 次尝试）"
             if [ "${attempt}" -lt 3 ]; then
               sleep 120
             fi
           done
-          echo "重试 3 次后仍然失败"
-          exit 1
+          
+          if [ "$success" = true ]; then
+            echo "签到成功，正在发送 WxPusher 通知..."
+            curl -s -X POST "https://wxpusher.zjiecode.com/api/send/message/simple-push" \
+              -H "Content-Type: application/json" \
+              -d "{\"spt\":\"${WXPUSHER_SPT}\",\"summary\":\"禁漫签到成功\",\"content\":\"今日禁漫天堂签到已完成，币已到账。\"}"
+            exit 0
+          else
+            echo "重试 3 次后仍然失败，正在发送失败通知..."
+            curl -s -X POST "https://wxpusher.zjiecode.com/api/send/message/simple-push" \
+              -H "Content-Type: application/json" \
+              -d "{\"spt\":\"${WXPUSHER_SPT}\",\"summary\":\"禁漫签到失败\",\"content\":\"重试 3 次后仍然失败，请检查账号密码或网络。\"}"
+            exit 1
+          fi
